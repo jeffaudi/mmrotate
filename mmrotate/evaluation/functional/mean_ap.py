@@ -161,7 +161,8 @@ def eval_rbbox_map(det_results,
                    box_type='rbox',
                    dataset=None,
                    logger=None,
-                   nproc=4):
+                   nproc=4,
+                   macro_mean_all_classes: bool = False):
     """Evaluate mAP of a rotated dataset.
 
     Args:
@@ -192,11 +193,23 @@ def eval_rbbox_map(det_results,
             Defaults to None.
         nproc (int): Processes used for computing TP and FP.
             Defaults to 4.
+        macro_mean_all_classes (bool): If True, the reported ``mAP`` is the
+            unweighted mean of per-class AP over **all** positive classes, with
+            **AP = 0** for any class with no counted ground-truth objects (the
+            usual "macro" convention). If False (default), the mean is taken
+            only over classes with at least one GT, matching the historical
+            mmrotate behavior. Only ``scale_ranges is None`` (single IoU) is
+            fully supported; if ``scale_ranges`` is set and this flag is True,
+            a ``NotImplementedError`` is raised.
 
     Returns:
         tuple: (mAP, [dict, dict, ...])
     """
     assert len(det_results) == len(annotations)
+    if macro_mean_all_classes and scale_ranges is not None:
+        raise NotImplementedError(
+            'macro_mean_all_classes=True is only supported when '
+            'scale_ranges is None (single-IoU mAP).')
 
     num_imgs = len(det_results)
     num_scales = len(scale_ranges) if scale_ranges is not None else 1
@@ -211,16 +224,7 @@ def eval_rbbox_map(det_results,
         cls_dets, cls_gts, cls_gts_ignore = get_cls_results(
             det_results, annotations, i, box_type)
 
-        # compute tp and fp for each image with multiple processes
-        tpfp = pool.starmap(
-            tpfp_default,
-            zip(cls_dets, cls_gts, cls_gts_ignore,
-                [iou_thr for _ in range(num_imgs)],
-                [box_type for _ in range(num_imgs)],
-                [area_ranges for _ in range(num_imgs)]))
-        tp, fp = tuple(zip(*tpfp))
-        # calculate gt number of each scale
-        # ignored gts or gts beyond the specific scale are not counted
+        # count GT per scale (ignore bboxes in gts are not in cls_gts)
         num_gts = np.zeros(num_scales, dtype=int)
         for _, bbox in enumerate(cls_gts):
             if area_ranges is None:
@@ -241,6 +245,29 @@ def eval_rbbox_map(det_results,
                 for k, (min_area, max_area) in enumerate(area_ranges):
                     num_gts[k] += np.sum((gt_areas >= min_area)
                                          & (gt_areas < max_area))
+
+        # For macro mAP, classes with no (counted) GT are fixed at AP=0, not
+        # the PR of spurious FPs. Skip TP/FP in that case.
+        if scale_ranges is None and num_gts[0] == 0:
+            num_dets = int(sum(c.shape[0] for c in cls_dets))
+            eval_results.append(
+                dict(
+                    num_gts=0,
+                    num_dets=num_dets,
+                    recall=np.empty(0, dtype=np.float32),
+                    precision=np.empty(0, dtype=np.float32),
+                    ap=0.0,
+                ))
+            continue
+
+        # compute tp and fp for each image with multiple processes
+        tpfp = pool.starmap(
+            tpfp_default,
+            zip(cls_dets, cls_gts, cls_gts_ignore,
+                [iou_thr for _ in range(num_imgs)],
+                [box_type for _ in range(num_imgs)],
+                [area_ranges for _ in range(num_imgs)]))
+        tp, fp = tuple(zip(*tpfp))
         # sort all det bboxes by score, also sort tp and fp
         cls_dets = np.vstack(cls_dets)
         num_dets = cls_dets.shape[0]
@@ -280,11 +307,19 @@ def eval_rbbox_map(det_results,
             else:
                 mean_ap.append(0.0)
     else:
-        aps = []
-        for cls_result in eval_results:
-            if cls_result['num_gts'] > 0:
-                aps.append(cls_result['ap'])
-        mean_ap = np.array(aps).mean().item() if aps else 0.0
+        if macro_mean_all_classes:
+            aps = []
+            for cls_result in eval_results:
+                apv = cls_result['ap']
+                aps.append(float(np.asarray(apv).reshape(-1).item()))
+            mean_ap = float(np.mean(aps)) if aps else 0.0
+        else:
+            aps = []
+            for cls_result in eval_results:
+                if cls_result['num_gts'] > 0:
+                    aps.append(cls_result['ap'])
+            mean_ap = (np.array(aps).mean().item()
+                       if aps else 0.0)
 
     print_map_summary(
         mean_ap, eval_results, dataset, area_ranges, logger=logger)

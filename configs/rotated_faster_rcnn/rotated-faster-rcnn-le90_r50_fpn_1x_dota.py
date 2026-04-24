@@ -53,7 +53,13 @@ model = dict(
         type='mmdet.StandardRoIHead',
         bbox_roi_extractor=dict(
             type='mmdet.SingleRoIExtractor',
-            roi_layer=dict(type='RoIAlign', output_size=7, sampling_ratio=0),
+            roi_layer=dict(
+                type='RoIAlign',
+                output_size=7,
+                sampling_ratio=0,
+                # Avoid mmcv CUDA ext on GPUs not covered by the wheel (e.g. H100);
+                # torchvision's RoI align uses the PyTorch CUDA runtime instead.
+                use_torchvision=True),
             out_channels=256,
             featmap_strides=[4, 8, 16, 32]),
         bbox_head=dict(

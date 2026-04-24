@@ -112,6 +112,11 @@ def merge_results_by_nms(results: SampleList, offsets: np.ndarray,
         pred_instances.append(pred_inst)
 
     instances = InstanceData.cat(pred_instances)
+    merged_result = DetDataSample()
+    merged_result.update(results[0])
+    if instances.bboxes.size(0) == 0:
+        merged_result.pred_instances = instances
+        return merged_result
     _, keeps = batched_nms(
         boxes=instances.bboxes,
         scores=instances.scores,
@@ -119,8 +124,5 @@ def merge_results_by_nms(results: SampleList, offsets: np.ndarray,
         nms_cfg=nms_cfg)
     merged_instances = instances[keeps]
 
-    merged_result = DetDataSample()
-    # update items like gt_instances, ignore_instances
-    merged_result.update(results[0])
     merged_result.pred_instances = merged_instances
     return merged_result

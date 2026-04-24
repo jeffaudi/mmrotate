@@ -335,7 +335,7 @@ class DOTAMetric(BaseMetric):
             mean_aps = []
             for iou_thr in self.iou_thrs:
                 logger.info(f'\n{"-" * 15}iou_thr: {iou_thr}{"-" * 15}')
-                mean_ap, _ = eval_rbbox_map(
+                mean_ap, class_results = eval_rbbox_map(
                     dets,
                     gts,
                     scale_ranges=self.scale_ranges,
@@ -345,7 +345,15 @@ class DOTAMetric(BaseMetric):
                     dataset=dataset_name,
                     logger=logger)
                 mean_aps.append(mean_ap)
-                eval_results[f'AP{int(iou_thr * 100):02d}'] = round(mean_ap, 3)
+                ap_key = f'AP{int(iou_thr * 100):02d}'
+                eval_results[ap_key] = round(mean_ap, 3)
+                for cls_name, cls_res in zip(dataset_name, class_results):
+                    ap_val = cls_res['ap']
+                    if isinstance(ap_val, np.ndarray):
+                        ap_val = float(ap_val.reshape(-1)[0])
+                    else:
+                        ap_val = float(ap_val)
+                    eval_results[f'{ap_key}_{cls_name}'] = round(ap_val, 3)
             eval_results['mAP'] = sum(mean_aps) / len(mean_aps)
             eval_results.move_to_end('mAP', last=False)
         else:

@@ -88,7 +88,11 @@ class TestDOTAMetric(unittest.TestCase):
         metric.dataset_meta = {'classes': ('plane', )}
         metric.process({}, self._create_dummy_data_sample())
         results = metric.evaluate(size=1)
-        targets = {'dota/AP50': 1.0, 'dota/mAP': 1.0}
+        targets = {
+            'dota/AP50': 1.0,
+            'dota/mAP': 1.0,
+            'dota/AP50_plane': 1.0,
+        }
         self.assertDictEqual(results, targets)
 
         # test multi-threshold
@@ -96,7 +100,13 @@ class TestDOTAMetric(unittest.TestCase):
         metric.dataset_meta = dict(classes=('plane', ))
         metric.process({}, self._create_dummy_data_sample())
         results = metric.evaluate(size=1)
-        targets = {'dota/AP10': 1.0, 'dota/AP50': 1.0, 'dota/mAP': 1.0}
+        targets = {
+            'dota/AP10': 1.0,
+            'dota/AP50': 1.0,
+            'dota/mAP': 1.0,
+            'dota/AP10_plane': 1.0,
+            'dota/AP50_plane': 1.0,
+        }
         self.assertDictEqual(results, targets)
 
     def test_format(self):
@@ -128,7 +138,11 @@ class TestDOTAMetric(unittest.TestCase):
         metric.dataset_meta = {'classes': ('plane', )}
         metric.process({}, self._create_dummy_data_sample_qbox())
         results = metric.evaluate(size=1)
-        targets = {'dota/AP50': 1.0, 'dota/mAP': 1.0}
+        targets = {
+            'dota/AP50': 1.0,
+            'dota/mAP': 1.0,
+            'dota/AP50_plane': 1.0,
+        }
         self.assertDictEqual(results, targets)
 
     def test_format_qbox(self):

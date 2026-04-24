@@ -3,6 +3,11 @@ import glob
 import os.path as osp
 from typing import List, Tuple
 
+from PIL import Image
+
+# Default PIL defuse cap (~179M pixels) is exceeded by DOTA full images.
+Image.MAX_IMAGE_PIXELS = None
+
 from mmengine.dataset import BaseDataset
 
 from mmrotate.registry import DATASETS
@@ -23,6 +28,13 @@ class DOTADataset(BaseDataset):
         diff_thr (int): The difficulty threshold of ground truth. Bboxes
             with difficulty higher than it will be ignored. The range of this
             value should be non-negative integer. Defaults to 100.
+        read_img_size (bool): If True, set ``height`` / ``width`` in each
+            sample from the image file (variable-size full images). If False,
+            use ``img_shape`` (fixed patch size). Defaults to False.
+        drop_unknown_labels (bool): If True, skip annotation lines whose
+            class name is not in :attr:`METAINFO` (e.g. v1.0 model on mixed
+            v1/v2 label files). If False, an unknown class raises
+            :class:`KeyError`. Defaults to False.
     """
 
     METAINFO = {
@@ -42,9 +54,13 @@ class DOTADataset(BaseDataset):
     def __init__(self,
                  img_shape: Tuple[int, int] = (1024, 1024),
                  diff_thr: int = 100,
+                 read_img_size: bool = False,
+                 drop_unknown_labels: bool = False,
                  **kwargs) -> None:
         self.img_shape = img_shape
         self.diff_thr = diff_thr
+        self.read_img_size = read_img_size
+        self.drop_unknown_labels = drop_unknown_labels
         super().__init__(**kwargs)
 
     def load_data_list(self) -> List[dict]:
@@ -66,8 +82,14 @@ class DOTADataset(BaseDataset):
                 data_info['file_name'] = img_name
                 img_id = img_name[:-4]
                 data_info['img_id'] = img_id
-                data_info['height'] = self.img_shape[0]
-                data_info['width'] = self.img_shape[1]
+                if self.read_img_size:
+                    with Image.open(data_info['img_path']) as img_f:
+                        w, h = img_f.size
+                    data_info['height'] = h
+                    data_info['width'] = w
+                else:
+                    data_info['height'] = self.img_shape[0]
+                    data_info['width'] = self.img_shape[1]
 
                 instance = dict(bbox=[], bbox_label=[], ignore_flag=0)
                 data_info['instances'] = [instance]
@@ -87,8 +109,14 @@ class DOTADataset(BaseDataset):
                 data_info['file_name'] = img_name
                 data_info['img_path'] = osp.join(self.data_prefix['img_path'],
                                                  img_name)
-                data_info['height'] = self.img_shape[0]
-                data_info['width'] = self.img_shape[1]
+                if self.read_img_size:
+                    with Image.open(data_info['img_path']) as img_f:
+                        w, h = img_f.size
+                    data_info['height'] = h
+                    data_info['width'] = w
+                else:
+                    data_info['height'] = self.img_shape[0]
+                    data_info['width'] = self.img_shape[1]
 
                 instances = []
                 with open(txt_file) as f:
@@ -98,6 +126,13 @@ class DOTADataset(BaseDataset):
                         bbox_info = si.split()
                         instance['bbox'] = [float(i) for i in bbox_info[:8]]
                         cls_name = bbox_info[8]
+                        if cls_name not in cls_map:
+                            if self.drop_unknown_labels:
+                                continue
+                            raise KeyError(
+                                f'Unknown class {cls_name!r} in {txt_file!r}. '
+                                'Use drop_unknown_labels=True to skip (e.g. for '
+                                'a v1.0 class list on v1.5+ label files).')
                         instance['bbox_label'] = cls_map[cls_name]
                         difficulty = int(bbox_info[9])
                         if difficulty > self.diff_thr:

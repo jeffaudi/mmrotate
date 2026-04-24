@@ -1,5 +1,11 @@
 # Copyright (c) OpenMMLab. All rights reserved.
 import mmcv
+import torch
+
+# Prebuilt mmcv may lack GPU kernels for newer archs; fix before mmdet imports ops.
+if torch.cuda.is_available():
+    from mmrotate.compat import maybe_patch_mmcv_nms
+    maybe_patch_mmcv_nms()
 import mmdet
 import mmengine
 from mmengine.utils import digit_version
@@ -7,7 +13,7 @@ from mmengine.utils import digit_version
 from .version import __version__, short_version
 
 mmcv_minimum_version = '2.0.0rc2'
-mmcv_maximum_version = '2.1.0'
+mmcv_maximum_version = '2.2.0'
 mmcv_version = digit_version(mmcv.__version__)
 
 assert (mmcv_version >= digit_version(mmcv_minimum_version)
@@ -27,7 +33,7 @@ assert (mmengine_version >= digit_version(mmengine_minimum_version)
     f'<{mmengine_maximum_version}.'
 
 mmdet_minimum_version = '3.0.0rc5'
-mmdet_maximum_version = '3.1.0'
+mmdet_maximum_version = '3.4.0'
 mmdet_version = digit_version(mmdet.__version__)
 
 assert (mmdet_version >= digit_version(mmdet_minimum_version)
